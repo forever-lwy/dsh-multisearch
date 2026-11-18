@@ -1,6 +1,6 @@
 # dsh-multisearch
 
-针对 DSH `0.2.2-rc.3` 构建与验证的多源搜索与网页抓取插件，提供 `search`、`fetch` 两个工具和一个 `deep-research`（深度研究）技能，用来替代内置的 `web_search` / `web_fetch`。
+针对 DSH `0.2.2-rc.3` 构建、在该版本和 `0.2.2-rc.5` 上验证的多源搜索与网页抓取插件，提供 `search`、`fetch` 两个工具和一个 `deep-research`（深度研究）技能，用来替代内置的 `web_search` / `web_fetch`。
 
 - **search**：按调用模型给出的结构化需求（资料类型、官方偏好、站点、时间、版本……）选出互补来源并行检索，统一字段、归一化 URL、合并重复页面与转载，RRF 融合排名后按约束重排，再按输出预算精简。每条结果有任务内稳定的引用 ID（S1、S2……）。
 - **fetch**：按 URL 或引用 ID 读取正文，多个 URL 并行；同一 URL 按顺序回退抓取服务，识别登录墙、空内容、截断；支持关键词定位（保留标题、条件句、表头和代码前提）、按偏移继续读取、站内发现与小范围爬取。
@@ -77,7 +77,7 @@ github:forever-lwy/dsh-multisearch
 | sciverse | SciVerse | ✓（agentic-search） | ✓（按 doc_id 或 DOI 读全文） | 学术文献 | Key 实测（2026-11-08） |
 | huggingface | Hugging Face | ✓ | ✓（模型/数据集卡片、论文摘要） | 模型、数据集、论文 | 在线实测 |
 | context7 | Context7 | ✓ | ✓（按库读取文档） | 编程库文档 | 在线实测 |
-| builtin | DSH 内置网页服务 | ✓ | ✓ | web | 依赖部署配置 |
+| builtin | DSH 内置网页服务 | ✓ | ✓ | web | rc.5 按当前会话的模型提供方选择搜索后端，显式配置的 `searchProvider` 优先 |
 | http | 直接请求 | — | ✓ | web | 在线实测；默认拒绝本机与内网地址 |
 
 “按官方文档/OpenAPI”表示请求和解析按服务文档实现并有模拟测试，但没有用真实 Key 调用过；首次使用请留意结果中的“执行情况”。Gemini 搜索和 Bright Data 响应较慢，单请求超时（`requestTimeoutMs`，deep 档 20 秒）内可能来不及返回。

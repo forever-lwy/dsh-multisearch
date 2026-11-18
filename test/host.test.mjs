@@ -24,6 +24,29 @@ test('plugin registers search/fetch with guidance, and unregisters on dispose', 
   assert.equal(ctx.tools.get('search'), undefined)
 })
 
+test('builtin search passes the calling session provider to DSH for initial and follow-up queries', async t => {
+  const requests = new Map()
+  const web = {
+    async search(request) {
+      requests.set(request.query, request)
+      return { sources: [{ url: 'https://example.org/page', title: 'Example' }] }
+    },
+  }
+  const { ctx } = await boot(t, { sources: only(['builtin']), overrides: { minResults: 3 } }, { web })
+  const search = ctx.tools.get('search')
+  const signal = new AbortController().signal
+  const providers = ['deepseek-official', 'other-provider']
+  await Promise.all(providers.map(provider => search.execute({
+    queries: [provider], alt_queries: [provider + ' follow-up'], sources: ['builtin'], auto_follow_up: true,
+  }, { signal, agent: { session: { id: provider, requestContext: () => ({ provider }) } } })))
+  for (const provider of providers) {
+    assert.equal(requests.get(provider)?.llmProvider, provider)
+    assert.equal(requests.get(provider + ' follow-up')?.llmProvider, provider)
+  }
+  await search.execute({ queries: ['no session'], sources: ['builtin'], auto_follow_up: false }, { signal })
+  assert.equal(Object.hasOwn(requests.get('no session'), 'llmProvider'), false)
+})
+
 test('search runs two complementary sources in parallel, merges duplicates and assigns stable refs', async t => {
   const calls = mockFetch(t, [
     ['https://api.exa.ai/search', () => ({ json: exaHits(['https://react.dev/a', 'https://blog.dev/b', 'https://x.org/c']) })],

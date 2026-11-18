@@ -29,6 +29,7 @@ export interface EngineDeps {
 export interface SearchInput {
   need: SearchNeed
   sources: string[]
+  llmProvider?: string
   profile?: ProfileName
   tuning: Partial<Tuning>
   more?: string
@@ -186,7 +187,10 @@ export class Engine {
         let env: AdapterEnv | undefined
         try {
           env = await this.env(id)
-          const result = await adapter.search!({ query, need, maxResults: tuning.perSourceResults, signal: deadline, timeoutMs }, env)
+          const result = await adapter.search!({
+            query, need, maxResults: tuning.perSourceResults, signal: deadline, timeoutMs,
+            ...(id === 'builtin' && input.llmProvider ? { llmProvider: input.llmProvider } : {}),
+          }, env)
           lists.push({ source: id, query, weight: weight(id), hits: result.hits.slice(0, tuning.perSourceResults) })
           if (result.generated) generated.push({ source: id, query, text: result.generated })
           runs.push({ source: id, query, status: result.hits.length ? 'ok' : 'empty', hits: result.hits.length, ms: Date.now() - t0, round })
