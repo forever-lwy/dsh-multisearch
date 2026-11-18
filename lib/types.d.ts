@@ -26,6 +26,8 @@ export interface SearchNeed {
 export interface SourceQuery {
     query: string;
     need: SearchNeed;
+    /** Chat provider used by DSH to select its built-in web search backend. */
+    llmProvider?: string;
     maxResults: number;
     signal: AbortSignal;
     timeoutMs: number;

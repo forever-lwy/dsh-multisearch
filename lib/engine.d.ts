@@ -15,6 +15,7 @@ export interface EngineDeps {
 export interface SearchInput {
     need: SearchNeed;
     sources: string[];
+    llmProvider?: string;
     profile?: ProfileName;
     tuning: Partial<Tuning>;
     more?: string;

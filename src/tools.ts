@@ -129,7 +129,8 @@ export function registerTools(ctx: Context, engine: Engine, stores: StoreRegistr
         const profile = (PROFILES as readonly string[]).includes(args.profile) ? args.profile as ProfileName : undefined
         const tuning = tuningFrom(args.options, { returnResults: typeof args.max_results === 'number' ? args.max_results : undefined, autoFollowUp: typeof args.auto_follow_up === 'boolean' ? args.auto_follow_up : undefined })
         const forced = knownIds(strings(args.sources), sourceList, 'sources')
-        return json(await engine.search({ need, sources: forced, profile, tuning }, store, exec.signal))
+        const llmProvider = exec.agent?.session?.requestContext?.()?.provider
+        return json(await engine.search({ need, sources: forced, profile, tuning, llmProvider }, store, exec.signal))
       } catch (error) {
         if (error instanceof SourceError) throw new Error(error.message)
         throw new Error(`search failed: ${errorText(error)}`)
