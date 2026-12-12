@@ -8,7 +8,7 @@ import { RESOURCE_TYPES } from './types.js'
 import { SERVICE, credentialRequestSchema, skillSaveSchema, type MultisearchStatus, type ProviderModels, type SkillStatus } from './remote.js'
 import type { SkillFile } from './skillfile.js'
 import type { DecisionModel } from './decision.js'
-import { DECISION_DEFAULT_KEY, RERANK_PROVIDERS, rerankTarget } from './presets.js'
+import { DECISION_DEFAULT_KEY, RERANK_PROVIDERS, effectiveCredentialRef, rerankTarget } from './presets.js'
 import { rerankService } from './sources/index.js'
 import type { ProbeResult } from './remote.js'
 
@@ -46,8 +46,7 @@ export class MultisearchService extends TypertRemoteService {
     const refs = new Set<string>()
     for (const spec of this.engine.specs()) {
       if (!spec.credential) continue
-      const ref = sourceSettings(config, spec.id).apiKey || spec.credential
-      refs.add(ref)
+      refs.add(sourceSettings(config, spec.id).apiKey)
     }
     for (const ref of this.extraRefs(config)) refs.add(ref)
     return refs
@@ -63,7 +62,7 @@ export class MultisearchService extends TypertRemoteService {
     const rerank = rerankTarget(config.rerank).apiKey
     if (rerank) refs.push(rerank)
     for (const preset of Object.values(RERANK_PROVIDERS)) if (preset.apiKey) refs.push(preset.apiKey)
-    refs.push(config.decision.apiKey || DECISION_DEFAULT_KEY, DECISION_DEFAULT_KEY)
+    refs.push(effectiveCredentialRef(config.decision.apiKey, DECISION_DEFAULT_KEY), DECISION_DEFAULT_KEY)
     return [...new Set(refs)]
   }
 
@@ -75,14 +74,14 @@ export class MultisearchService extends TypertRemoteService {
     const routable = await this.engine.routable()
     const sources = await Promise.all(routable.map(async source => {
       const spec = this.engine.specs().find(s => s.id === source.spec.id)!
-      const ref = spec.credential ? sourceSettings(config, spec.id).apiKey || spec.credential : undefined
+      const ref = spec.credential ? source.settings.apiKey : undefined
       const credential = ref ? { ref, optional: Boolean(spec.keyOptional), ...(await this.describe(ref)) } : undefined
       const reasons = source as typeof source & { reason?: string }
       return {
         id: spec.id, label: spec.label, blurb: spec.blurb,
         search: Boolean(spec.caps.search), fetch: Boolean(spec.caps.fetch), map: Boolean(spec.caps.map),
         defaultTypes: [...spec.types], defaultPriority: spec.priority, defaultOptions: { ...(spec.options ?? {}) }, defaultEnabled: Boolean(spec.defaultEnabled),
-        ...(credential ? { credential } : {}),
+        ...(credential ? { credential, defaultCredential: spec.credential } : {}),
         searchReady: spec.caps.search ? { ok: source.usable, ...(source.usable ? {} : { reason: reasons.reason ?? '不可用' }) } : { ok: false, reason: '不支持搜索' },
         fetchReady: spec.caps.fetch ? { ok: Boolean(source.fetchUsable), ...(source.fetchUsable ? {} : { reason: source.fetchReason ?? '不可用' }) } : { ok: false, reason: '不支持抓取' },
       }

@@ -1,7 +1,7 @@
 /** Settings → 多源搜索 (also the bundle's page on the Plugins page). Edits stay local until Save. */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { MultisearchRemote, MultisearchStatus, ProviderModels, SkillStatus } from '../remote.js'
-import { DECISION_DEFAULT_KEY, DECISION_ENDPOINTS, DECISION_PROTOCOLS, RERANK_PROVIDERS, RERANK_PROVIDER_IDS, decisionWire, rerankTarget, type DecisionProtocol, type RerankProvider } from '../presets.js'
+import { DECISION_DEFAULT_KEY, DECISION_ENDPOINTS, DECISION_PROTOCOLS, RERANK_PROVIDERS, RERANK_PROVIDER_IDS, decisionWire, effectiveCredentialRef, rerankTarget, type DecisionProtocol, type RerankProvider } from '../presets.js'
 import { deepEqual, diffOps, getIn, setIn, splitList } from './draft.js'
 
 export interface FormLike {
@@ -295,7 +295,10 @@ export function MultisearchSettings(props: SettingsProps) {
       {sources.map(s => {
         const base = ['sources', s.id]
         const enabled = Boolean(get([...base, 'enabled']) ?? s.defaultEnabled)
-        const savedRef = !s.credential || (get([...base, 'apiKey']) ?? s.credential.ref) === (getIn(accepted, [...base, 'apiKey']) ?? s.credential.ref)
+        const refPath = [...base, 'apiKey']
+        const defaultRef = s.defaultCredential ?? s.credential?.ref
+        const draftRef = effectiveCredentialRef(get(refPath), defaultRef)
+        const savedRef = !s.credential || (draftRef === s.credential.ref && draftRef === effectiveCredentialRef(getIn(accepted, refPath), defaultRef))
         const selectedTypes = (get([...base, 'types']) as string[] | undefined) ?? []
         return (
           <div className="dms-card" key={s.id} data-enabled={enabled}>
@@ -321,7 +324,7 @@ export function MultisearchSettings(props: SettingsProps) {
             <details className="dms-more">
               <summary>高级设置</summary>
               <div className="dms-grid">
-                {s.credential ? <Field label="凭据引用名" hint={`默认 ${s.credential.ref}`}>{text([...base, 'apiKey'], s.credential.ref)}</Field> : null}
+                {s.credential ? <Field label="凭据引用名" hint={`留空使用 ${defaultRef}`}>{text(refPath, defaultRef)}</Field> : null}
                 <Field label="优先级（0–100）" hint={`默认 ${s.defaultPriority}`}>{num([...base, 'priority'])}</Field>
                 <Field label="自定义接口地址" hint="留空使用官方地址">{text([...base, 'baseURL'])}</Field>
               </div>
@@ -392,7 +395,7 @@ export function MultisearchSettings(props: SettingsProps) {
   const backend = ((get(['decision', 'backend']) as string | undefined) ?? 'dsh') as 'dsh' | 'openai' | 'decisions'
   const protocol = ((get(['decision', 'protocol']) as string | undefined) ?? 'openai') as DecisionProtocol
   const wire = decisionWire({ backend, protocol, baseURL: (get(['decision', 'baseURL']) as string | undefined) ?? '' })
-  const decisionRef = (get(['decision', 'apiKey']) as string | undefined) || DECISION_DEFAULT_KEY
+  const decisionRef = effectiveCredentialRef(get(['decision', 'apiKey']), DECISION_DEFAULT_KEY)
   const savedBackend = (getIn(accepted, ['decision', 'backend']) as string | undefined) ?? 'dsh'
   const providerOptions = models.status === 'ready' ? models.value.providers : []
   const provider = (get(['decision', 'provider']) as string | undefined) ?? ''

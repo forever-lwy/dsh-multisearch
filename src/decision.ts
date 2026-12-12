@@ -15,7 +15,7 @@ import { BlockAssembler } from '@deepseek-ai/dsh-llm'
 import type { Config } from './config.js'
 import { askDecisions, type Answer, type Question } from './decisions-api.js'
 import { http } from './http.js'
-import { chatCompletionsUrl } from './presets.js'
+import { DECISION_DEFAULT_KEY, chatCompletionsUrl, effectiveCredentialRef } from './presets.js'
 import type { Candidate, SearchNeed, SourceSpec } from './types.js'
 
 export interface LlmLike {
@@ -83,7 +83,7 @@ export class DecisionModel {
     const d = this.config().decision
     this.lastError = ''
     try {
-      const apiKey = d.apiKey ? await this.resolveKey(d.apiKey) : undefined
+      const apiKey = await this.resolveKey(effectiveCredentialRef(d.apiKey, DECISION_DEFAULT_KEY))
       const answers = await askDecisions({
         protocol: (d.protocol ?? 'openai') as any, baseURL: d.baseURL, model: d.model, ...(apiKey ? { apiKey } : {}),
         timeoutMs: d.timeoutMs, signal: AbortSignal.any([signal, AbortSignal.timeout(d.timeoutMs)]),
@@ -129,7 +129,7 @@ export class DecisionModel {
   private async askOpenAI(system: string, user: string, signal: AbortSignal): Promise<any | undefined> {
     const d = this.config().decision
     try {
-      const key = d.apiKey ? await this.resolveKey(d.apiKey) : undefined
+      const key = await this.resolveKey(effectiveCredentialRef(d.apiKey, DECISION_DEFAULT_KEY))
       const data = await http.json(chatCompletionsUrl(d.baseURL), {
         body: {
           model: d.model, temperature: 0, stream: false,
