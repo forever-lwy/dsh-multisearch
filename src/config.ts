@@ -1,6 +1,6 @@
 /** Settings schema, profile presets and the effective per-call tuning. */
 import z from '@deepseek-ai/schemastery'
-import { DECISION_DEFAULT_KEY, RERANK_PROVIDER_IDS, type DecisionProtocol, type RerankProvider } from './presets.js'
+import { DECISION_DEFAULT_KEY, RERANK_PROVIDER_IDS, effectiveCredentialRef, type DecisionProtocol, type RerankProvider } from './presets.js'
 import type { ProfileName, ResourceType, SourceSpec } from './types.js'
 import { PROFILES, RESOURCE_TYPES } from './types.js'
 import { STATIC_ADAPTERS, builtinWeb, directHttp } from './sources/index.js'
@@ -314,7 +314,7 @@ export function sourceSettings(config: Config, id: string): SourceSettings {
     enabled: raw.enabled ?? spec?.defaultEnabled ?? false,
     search: raw.search ?? true,
     fetch: raw.fetch ?? true,
-    apiKey: raw.apiKey ?? spec?.credential ?? '',
+    apiKey: effectiveCredentialRef(raw.apiKey, spec?.credential),
     priority: raw.priority ?? spec?.priority ?? 50,
     baseURL: raw.baseURL ?? '',
     types: raw.types && raw.types.length ? raw.types : spec?.types ?? [],

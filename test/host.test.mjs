@@ -68,6 +68,28 @@ test('search runs two complementary sources in parallel, merges duplicates and a
   assert.equal(refOf(again.text, 'https://react.dev/a'), refOf(first.text, 'https://react.dev/a'))
 })
 
+test('forced search sends saved keys to required and optional sources after blank overrides', async t => {
+  const ids = ['exa', 'tavily', 'anysearch', 'context7']
+  const sources = only(ids, Object.fromEntries(ids.map(id => [id, { apiKey: '' }])))
+  const calls = mockFetch(t, [
+    ['https://api.exa.ai/search', () => ({ json: exaHits(['https://example.org/exa']) })],
+    ['https://api.tavily.com/search', () => ({ json: tavilyHits(['https://example.org/tavily']) })],
+    ['https://api.anysearch.com/v1/search', () => ({ json: { data: { results: [] } } })],
+    ['https://context7.com/api/v2/libs/search', () => ({ json: { results: [] } })],
+  ])
+  const { call } = await boot(t, { sources }, { credentials: {
+    EXA_API_KEY: 'key-exa', TAVILY_API_KEY: 'key-tavily', ANYSEARCH_API_KEY: 'key-anysearch', CONTEXT7_API_KEY: 'key-context7',
+  } })
+  const result = await call('search', { queries: ['react hooks'], sources: ids, auto_follow_up: false })
+  assert.equal(result.isError, false, result.text)
+  assert.doesNotMatch(result.text, /缺少凭据/)
+  const headers = Object.fromEntries(calls.map(c => [new URL(c.url).hostname, c.headers]))
+  assert.equal(headers['api.exa.ai']['x-api-key'], 'key-exa')
+  assert.equal(headers['api.tavily.com'].authorization, 'Bearer key-tavily')
+  assert.equal(headers['api.anysearch.com'].authorization, 'Bearer key-anysearch')
+  assert.equal(headers['context7.com'].authorization, 'Bearer key-context7')
+})
+
 test('budget trimming leaves candidates reachable through more', async t => {
   const urls = Array.from({ length: 12 }, (_, i) => `https://site${i}.com/page`)
   mockFetch(t, [['https://api.exa.ai/search', () => ({ json: exaHits(urls) })]])
@@ -354,18 +376,29 @@ test('settings service reports readiness and writes only credentials the setting
     set: async (ref, value) => { store.set(String(ref), value) },
     unset: async ref => { store.delete(String(ref)) },
   })
-  const config = Plugin.snapshotConfig(Plugin.Config({ sources: { exa: { enabled: true } } }))
+  const config = Plugin.snapshotConfig(Plugin.Config({ sources: {
+    exa: { enabled: true, apiKey: '' },
+    anysearch: { enabled: true, apiKey: '   ' },
+    openai: { apiKey: ' CUSTOM_OPENAI_KEY ' },
+  } }))
   const engine = new Plugin.Engine({ config: () => config, resolveKey: async ref => store.get(ref), web: () => undefined, decision: new DecisionModel(() => config, () => undefined), cache: new PageCache() })
   const service = new Plugin.MultisearchService(ctx, engine, () => config)
   const signal = new AbortController().signal
   let status = await service.status({}, signal)
   const exa = status.sources.find(s => s.id === 'exa')
   assert.deepEqual(exa.credential, { ref: 'EXA_API_KEY', optional: false, configured: false, writable: true })
+  const openai = status.sources.find(s => s.id === 'openai')
+  assert.equal(openai.defaultCredential, 'OPENAI_API_KEY')
+  assert.equal(openai.credential.ref, 'CUSTOM_OPENAI_KEY')
   assert.deepEqual(exa.searchReady, { ok: false, reason: '缺少凭据' })
   assert.equal(status.sources.find(s => s.id === 'brave').search, true)
   assert.equal(status.sources.find(s => s.id === 'brave').fetch, false)
   assert.deepEqual(await service.setCredential({ ref: 'EXA_API_KEY', value: ' exa-key ' }, signal), { configured: true })
   assert.equal(store.get('EXA_API_KEY'), 'exa-key')
+  await service.setCredential({ ref: 'ANYSEARCH_API_KEY', value: 'optional-key' }, signal)
+  assert.equal((await engine.routable()).find(s => s.spec.id === 'exa').usable, true)
+  assert.equal((await engine.env('exa')).apiKey, 'exa-key')
+  assert.equal((await engine.env('anysearch')).apiKey, 'optional-key')
   status = await service.status({}, signal)
   assert.equal(status.sources.find(s => s.id === 'exa').searchReady.ok, true)
   await assert.rejects(service.setCredential({ ref: 'OPENAI_API_KEY_OTHER', value: 'x' }, signal), /不属于本插件/)
@@ -471,6 +504,26 @@ test('rerank presets: SiliconFlow BGE-Reranker-v2-m3 with its own key reorders r
   assert.equal(rerank.headers.authorization, 'Bearer sk-sf-123456')
 })
 
+test('both decision endpoints authenticate with the default or trimmed custom credential', async t => {
+  const { Config, snapshotConfig } = await import('../lib/config.js')
+  const { DecisionModel } = await import('../lib/decision.js')
+  const calls = mockFetch(t, [
+    ['https://model.example/v1/decisions', () => ({ json: { answers: [{ name: 'ok', probability: 1 }] } })],
+    ['https://model.example/v1/chat/completions', () => ({ json: { choices: [{ message: { content: '{"ok":true}' } }] } })],
+  ])
+  for (const backend of ['decisions', 'openai']) {
+    for (const apiKey of ['', '   ', ' CUSTOM_KEY ']) {
+      const config = snapshotConfig(Config({ decision: { backend, apiKey, baseURL: 'https://model.example/v1', model: 'test' } }))
+      const refs = []
+      const decision = new DecisionModel(() => config, () => undefined, async ref => { refs.push(ref); return 'test-key' })
+      const probe = await decision.probe(new AbortController().signal)
+      assert.equal(probe.ok, true, probe.detail)
+      assert.deepEqual(refs, [apiKey.trim() ? 'CUSTOM_KEY' : 'DECISION_API_KEY'])
+      assert.equal(calls.at(-1).headers.authorization, 'Bearer test-key')
+    }
+  }
+})
+
 test('decision model on its own OpenAI-compatible endpoint, independent of DSH providers', async t => {
   let reply = '{"relevance":{"c1":0.05,"c2":0.1,"c3":0.99}}'
   const calls = mockFetch(t, [
@@ -512,7 +565,7 @@ test('settings service: rerank and decision keys are writable; test buttons repo
     resolve: async ref => store.has(String(ref)) ? { value: store.get(String(ref)) } : undefined,
     set: async (ref, value) => { store.set(String(ref), value) }, unset: async ref => { store.delete(String(ref)) },
   })
-  const config = Plugin.snapshotConfig(Plugin.Config({ rerank: { mode: 'service', provider: 'siliconflow' }, decision: { enabled: true, backend: 'openai', baseURL: 'https://llm.example/v1', model: 'm' } }))
+  const config = Plugin.snapshotConfig(Plugin.Config({ rerank: { mode: 'service', provider: 'siliconflow' }, decision: { enabled: true, backend: 'openai', apiKey: '  ', baseURL: 'https://llm.example/v1', model: 'm' } }))
   const resolveKey = async ref => store.get(ref)
   const decision = new DecisionModel(() => config, () => undefined, resolveKey)
   const engine = new Plugin.Engine({ config: () => config, resolveKey, web: () => undefined, decision, cache: new PageCache() })

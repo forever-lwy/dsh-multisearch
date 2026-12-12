@@ -36,7 +36,7 @@ const value = { profile: 'balanced', tools: { search: true, fetch: true, searchN
   routing: { autoRoute: true, defaultSources: ['exa', 'keenable'], rules: [], overlapPenalty: 25, officialDomains: [] }, fetching: { order: ['keenable', 'jina'], allowPrivateNetwork: false, minContentChars: 200, preferRender: [] },
   rerank: { mode: 'rules', provider: 'jina', url: '', apiKey: '', model: '' }, decision: { enabled: false, backend: 'dsh', protocol: 'openai', baseURL: '', provider: '', model: '', reasoning: '', stages: ['rerank'], timeoutMs: 15000, keepThreshold: 0.35, maxCandidates: 30 },
   research: { maxSubagents: 3, maxRounds: 4, maxPages: 30, timeMinutes: 30, maxCalls: 60, modelInvocable: true },
-  sources: { exa: { enabled: false, apiKey: 'EXA_API_KEY', priority: 70, baseURL: '', types: [], options: {} } } }
+  sources: { exa: { enabled: false, apiKey: 'EXA_API_KEY', priority: 70, baseURL: '', types: [], options: {} }, openai: { apiKey: 'CUSTOM_OPENAI_KEY' } } }
 const form = observable({ status: 'ready', value, base: {}, user: {}, revision: 7, writable: true })
 const writes = []
 form.mutate = async (ops, revision) => { writes.push({ ops, revision }); return true }
@@ -68,9 +68,11 @@ test('Settings gains a 多源搜索 section rendered by the real renderer', () =
 test('the page edits sources, saves leaf writes at the read revision, and stores keys through the remote', async () => {
   const status = {
     sources: [{ id: 'exa', label: 'Exa', blurb: 'semantic', search: true, fetch: true, map: false, defaultTypes: ['web'], defaultPriority: 70, defaultOptions: {}, defaultEnabled: false,
-      credential: { ref: 'EXA_API_KEY', optional: false, configured: false, writable: true }, searchReady: { ok: false, reason: '缺少凭据' }, fetchReady: { ok: false, reason: '缺少凭据' } }],
+      defaultCredential: 'EXA_API_KEY', credential: { ref: 'EXA_API_KEY', optional: false, configured: false, writable: true }, searchReady: { ok: false, reason: '缺少凭据' }, fetchReady: { ok: false, reason: '缺少凭据' } }],
     extraCredentials: ['JINA_API_KEY', 'SILICONFLOW_API_KEY', 'COHERE_API_KEY', 'DECISION_API_KEY'].map(ref => ({ ref, configured: ref === 'JINA_API_KEY', writable: true })), resourceTypes: ['web', 'academic'], presets: { balanced: { returnResults: 8, rerank: true } }, defaultFetchOrder: ['keenable'],
   }
+  status.sources.push({ ...status.sources[0], id: 'openai', label: 'OpenAI', defaultCredential: 'OPENAI_API_KEY',
+    credential: { ...status.sources[0].credential, ref: 'CUSTOM_OPENAI_KEY' } })
   const keyWrites = []
   const skillSaves = []
   let skillState = { mode: 'file', path: '/home/node/.dsh/skills/deep-research/SKILL.md', state: 'synced', content: '---\nname: deep-research\ndescription: x\n---\n\n# Deep research\n', generated: '---\nname: deep-research\ndescription: x\n---\n\n# Deep research\n' }
@@ -103,6 +105,21 @@ test('the page edits sources, saves leaf writes at the read revision, and stores
   await click(host.querySelector('[data-action=save]'))
   assert.deepEqual(writes.at(-1).ops, [{ op: 'set', path: ['sources', 'exa', 'fetch'], value: false }])
   const key = card.querySelector('input[type=password]')
+  const sourceRef = card.querySelector('input[placeholder="EXA_API_KEY"]')
+  for (const ref of ['', '   ', ' EXA_API_KEY ']) {
+    await setValue(sourceRef, ref)
+    assert.equal(key.disabled, false)
+  }
+  await setValue(sourceRef, 'CUSTOM_EXA_KEY')
+  assert.equal(key.disabled, true)
+  await setValue(sourceRef, 'EXA_API_KEY')
+  const custom = host.querySelectorAll('.dms-card')[1]
+  const customRef = custom.querySelector('input[placeholder="OPENAI_API_KEY"]')
+  const customKey = custom.querySelector('input[type=password]')
+  assert.equal(customKey.disabled, false)
+  await setValue(customRef, '')
+  assert.equal(customKey.disabled, true, 'clearing a saved custom name must not write to the old credential')
+  await setValue(customRef, 'CUSTOM_OPENAI_KEY')
   await setValue(key, 'exa-secret')
   await click([...card.querySelectorAll('button')].find(b => b.textContent === '保存密钥'))
   assert.deepEqual(keyWrites, [['EXA_API_KEY', 'exa-secret']])
@@ -149,6 +166,7 @@ test('the page edits sources, saves leaf writes at the read revision, and stores
   assert.ok([...host.querySelectorAll('.dms-field')].some(f => f.textContent.startsWith('接口地址')))
   assert.match(decisionBox.querySelector('[data-decision-wire=openai]').textContent, /POST \{接口地址\}\/chat\/completions[\s\S]*本质是让通用大模型按提示输出 JSON/)
   assert.equal(decisionBox.querySelector('input[type=password]').placeholder, '输入 DECISION_API_KEY 的值')
+  await setValue(decisionBox.querySelector('input[placeholder="DECISION_API_KEY"]'), '   ')
   assert.equal(decisionBox.querySelector('input[type=password]').disabled, false)
   // Decision API: presets fill format, address and model; the shown endpoint follows the format.
   await setValue(backendSelect, 'decisions')

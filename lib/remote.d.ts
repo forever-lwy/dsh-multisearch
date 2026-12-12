@@ -13,6 +13,7 @@ export declare const statusSchema: z.ZodObject<{
         defaultPriority: z.ZodNumber;
         defaultOptions: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodNumber, z.ZodBoolean]>>;
         defaultEnabled: z.ZodBoolean;
+        defaultCredential: z.ZodOptional<z.ZodString>;
         credential: z.ZodOptional<z.ZodObject<{
             ref: z.ZodString;
             optional: z.ZodBoolean;

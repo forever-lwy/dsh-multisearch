@@ -1,3 +1,5 @@
+/** A blank credential name inherits the default in both the Host and the settings draft. */
+export declare function effectiveCredentialRef(value: unknown, fallback?: string): string;
 /** Rerank service presets, shared by the Host config and the settings page (no runtime deps). */
 export declare const RERANK_PROVIDERS: {
     readonly jina: {

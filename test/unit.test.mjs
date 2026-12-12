@@ -18,6 +18,16 @@ test('config schema fills every default and source section', () => {
   assert.deepEqual(sourceSettings(config, 'exa').types, ['web', 'documentation', 'code', 'academic', 'company', 'news'])
 })
 
+test('source credentials fall back on blank names and trim custom names', () => {
+  for (const apiKey of ['', '   ']) {
+    const config = parsed({ sources: { exa: { apiKey }, hackernews: { apiKey } } })
+    assert.equal(sourceSettings(config, 'exa').apiKey, 'EXA_API_KEY')
+    assert.equal(sourceSettings(config, 'hackernews').apiKey, '')
+  }
+  const config = parsed({ sources: { exa: { apiKey: ' CUSTOM_EXA_KEY ' } } })
+  assert.equal(sourceSettings(config, 'exa').apiKey, 'CUSTOM_EXA_KEY')
+})
+
 test('tuning precedence: call > user setting > preset, clamped by hard limits', () => {
   const config = parsed({ overrides: { returnResults: 10, outputTokens: 5000 }, limits: { maxReturnResults: 12 } })
   const t = effectiveTuning(config, 'balanced', { returnResults: 50 })
