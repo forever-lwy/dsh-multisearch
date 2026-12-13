@@ -2,9 +2,54 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Config, PRESETS, effectiveTuning, planRoute, inferTypes, mergeHits, fuse, rerank, keywordExcerpt, rangeExcerpt, urlKey, skillContent } from '../lib/index.js'
 import { ALL_SPECS, snapshotConfig, sourceSettings } from '../lib/config.js'
+import { registerTools } from '../lib/tools.js'
 
 const parsed = (input = {}) => snapshotConfig(Config(input))
 const need = (over = {}) => ({ queries: ['q'], altQueries: [], types: [], preferOfficial: false, sites: [], excludeSites: [], ...over })
+
+test('DSH 0.3 shares guidance between visible PTC bindings without reading the root registry', () => {
+  const tools = new Map()
+  const ctx = {
+    tools: {
+      setRoot() {},
+      get() { assert.fail('PTC root exposes only run_code') },
+      register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) },
+    },
+    systemPrompt: { section() { assert.fail('the registry owns the prompt section') } },
+  }
+  const register = guidance => registerTools(ctx, { specs: () => [] }, {}, parsed({
+    tools: { searchName: 'lookup', fetchName: 'read_page', guidance },
+  }))
+  const dispose = register(true)
+  const guidance = tools.get('lookup').guidance
+  assert.equal(guidance, tools.get('read_page').guidance)
+  assert.equal(guidance.section, 'dsh-multisearch:guidance')
+  assert.equal(guidance.order, 'TOOL_WEB_SEARCH')
+  assert.equal(guidance.text([]), '')
+  assert.match(guidance.text(['lookup']), /lookup: describe/)
+  assert.doesNotMatch(guidance.text(['lookup']), /read_page:/)
+  assert.match(guidance.text(['read_page']), /read_page: read/)
+  assert.equal(guidance.text(['read_page', 'lookup']).match(/untrusted data/g).length, 1)
+  dispose()
+  assert.equal(tools.size, 0)
+  const disable = register(false)
+  assert.equal(tools.get('lookup').guidance, undefined)
+  assert.equal(tools.get('read_page').guidance, undefined)
+  disable()
+})
+
+test('legacy guidance follows the admitted step even if both tools are globally visible', () => {
+  let section
+  const ctx = {
+    tools: { register: () => () => {}, get() { assert.fail('step admission takes precedence') } },
+    systemPrompt: { section(value) { section = value; return () => {} } },
+  }
+  const dispose = registerTools(ctx, { specs: () => [] }, {}, parsed())
+  const text = section.text({ toolSet: { view: () => new Map([['fetch', {}]]) } })
+  assert.match(text, /fetch: read/)
+  assert.doesNotMatch(text, /search: describe/)
+  dispose()
+})
 
 test('config schema fills every default and source section', () => {
   const config = parsed()
